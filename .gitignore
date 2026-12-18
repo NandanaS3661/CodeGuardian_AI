@@ -1,0 +1,23 @@
+.env
+alertmanager/secrets/*
+!alertmanager/secrets/.gitkeep
+config/llm-pricing.json
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.zip
+
+# never commit secrets or caches
+.env
+**/.env
+codeguardian-monitoring/alertmanager/secrets/*
+!codeguardian-monitoring/alertmanager/secrets/.gitkeep
+node_modules/
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.zip

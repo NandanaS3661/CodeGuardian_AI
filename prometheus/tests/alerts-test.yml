@@ -1,0 +1,76 @@
+# promtool unit tests for alert rules. Run on the VM with:
+#   ./scripts/verify-monitoring.sh --rules
+# (executes `promtool test rules` inside the Prometheus container)
+rule_files:
+  - ../rules/thresholds.yml
+  - ../rules/recording-rules.yml
+  - ../rules/infrastructure-alerts.yml
+  - ../rules/application-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="codeguardian-apps", service="scanner-agent", instance="scanner-agent:8000"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: CodeGuardianServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              category: availability
+              job: codeguardian-apps
+              service: scanner-agent
+              instance: "scanner-agent:8000"
+            exp_annotations:
+              summary: "CodeGuardian service scanner-agent is DOWN"
+              description: "Prometheus cannot reach the /metrics endpoint of scanner-agent (scanner-agent:8000)."
+              action: "docker compose ps scanner-agent; docker compose logs --tail=100 scanner-agent; docker compose up -d scanner-agent"
+              runbook: "docs/troubleshooting.md#application-metrics-missing"
+
+  - interval: 1m
+    input_series:
+      # idle grows 3s per minute => 5% idle => 95% busy
+      - series: 'node_cpu_seconds_total{mode="idle", cpu="0", instance="vm"}'
+        values: '0+3x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: HostHighCpuUtilisation
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              category: capacity
+              instance: vm
+            exp_annotations:
+              summary: "VM CPU above threshold (95%)"
+              description: "Average CPU utilisation on vm has been above the configured threshold for 3 minutes."
+              action: "Grafana -> Docker Containers -> 'CPU now' shows which container uses the CPU"
+
+  - interval: 1m
+    input_series:
+      - series: 'codeguardian_agent_tasks_total{service="scanner-agent", agent="scanner", skill="scan", state="failed"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AgentTaskFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              category: agents
+              agent: scanner
+            exp_annotations:
+              summary: "Agent scanner failed 10 tasks in 10 minutes"
+              description: "See Grafana 'Agent Performance' (agent=scanner) and Kibana 'Failed Agent Tasks'."
+              action: "Open Kibana 'CodeGuardian AI - 3. Failed Agent Tasks' for the exception"
+
+  - interval: 1m
+    input_series:
+      # 75 % busy (below the 80 % threshold) must NOT alert
+      - series: 'node_cpu_seconds_total{mode="idle", cpu="0", instance="vm"}'
+        values: '0+15x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: HostHighCpuUtilisation
+        exp_alerts: []

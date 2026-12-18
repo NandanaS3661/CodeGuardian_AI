@@ -1,0 +1,155 @@
+# Infrastructure alerts: VM, containers and Prometheus targets.
+# Thresholds live in thresholds.yml.
+groups:
+  - name: cg-infrastructure-alerts
+    rules:
+      - alert: PrometheusTargetDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: warning, category: availability }
+        annotations:
+          summary: "Scrape target {{ $labels.job }} / {{ $labels.instance }} is DOWN"
+          description: "Prometheus has not been able to scrape {{ $labels.instance }} (job {{ $labels.job }}) for 2 minutes."
+          runbook: "docs/troubleshooting.md#prometheus-targets-down"
+
+      - alert: MonitoringComponentDown
+        expr: up{job=~"prometheus|alertmanager|grafana|cadvisor|node-exporter|elasticsearch|blackbox-exporter|tempo"} == 0
+        for: 3m
+        labels: { severity: critical, category: monitoring }
+        annotations:
+          summary: "Monitoring component {{ $labels.job }} is down"
+          description: "Part of the monitoring stack is not responding; dashboards may be incomplete."
+
+      - alert: HostHighCpuUtilisation
+        expr: instance:node_cpu_utilisation:percent > on() group_left() cg:threshold:cpu_high_percent
+        for: 3m
+        labels: { severity: critical, category: capacity }
+        annotations:
+          summary: "VM CPU above threshold ({{ $value | printf \"%.0f\" }}%)"
+          description: "Average CPU utilisation on {{ $labels.instance }} has been above the configured threshold for 3 minutes."
+          action: "Grafana -> Docker Containers -> 'CPU now' shows which container uses the CPU"
+
+      - alert: ContainerHighCpu
+        expr: name:container_cpu_usage:percent > on() group_left() cg:threshold:container_cpu_high_percent
+        for: 3m
+        labels: { severity: warning, category: capacity }
+        annotations:
+          summary: "Container {{ $labels.name }} CPU at {{ $value | printf \"%.0f\" }}% of one core"
+          description: "Container {{ $labels.name }} ({{ $labels.compose_service }}) has used more CPU than the configured threshold for 3 minutes."
+
+      - alert: HostHighMemoryUtilisation
+        expr: instance:node_memory_utilisation:percent > on() group_left() cg:threshold:memory_high_percent
+        for: 10m
+        labels: { severity: warning, category: capacity }
+        annotations:
+          summary: "VM memory above threshold ({{ $value | printf \"%.0f\" }}%)"
+          description: "Memory utilisation on {{ $labels.instance }} has been above the configured threshold for 10 minutes."
+
+      - alert: HostLowDiskSpace
+        expr: instance:node_filesystem_free:percent < on() group_left() cg:threshold:disk_free_low_percent
+        for: 5m
+        labels: { severity: critical, category: capacity }
+        annotations:
+          summary: "Low free disk space on {{ $labels.mountpoint }} ({{ $value | printf \"%.1f\" }}% free)"
+          description: "Filesystem {{ $labels.mountpoint }} ({{ $labels.device }}) is running out of space. Prometheus, Elasticsearch and Docker images all live on disk."
+
+      - alert: HostHighNetworkReceive
+        expr: instance:node_network_receive_bytes:rate2m > on() group_left() cg:threshold:network_high_bytes_per_second
+        for: 10m
+        labels: { severity: warning, category: network }
+        annotations:
+          summary: "High INBOUND network traffic ({{ $value | humanize }}B/s)"
+          description: "Inbound traffic on {{ $labels.instance }} exceeded the configured threshold for 10 minutes."
+
+      - alert: HostHighNetworkTransmit
+        expr: instance:node_network_transmit_bytes:rate2m > on() group_left() cg:threshold:network_high_bytes_per_second
+        for: 10m
+        labels: { severity: warning, category: network }
+        annotations:
+          summary: "High OUTBOUND network traffic ({{ $value | humanize }}B/s)"
+          description: "Outbound traffic on {{ $labels.instance }} exceeded the configured threshold for 10 minutes."
+
+      - alert: ContainerRestartingTooOften
+        # cAdvisor resets container_start_time_seconds on each restart of the same container.
+        expr: changes(container_start_time_seconds{name!=""}[15m]) > on() group_left() cg:threshold:container_restarts_15m
+        labels: { severity: warning, category: availability }
+        annotations:
+          summary: "Container {{ $labels.name }} restarted {{ $value }} times in 15 minutes (crash loop)"
+          description: "Check its logs: docker compose logs --tail=200 {{ $labels.compose_service }}"
+
+      - alert: ContainerDown
+        # A container seen in the last hour that has stopped reporting for > 60 s (stopped, crashed, removed).
+        # One-shot jobs (*-setup, metricbeat-dashboards, otel-python-init) and the CPU demo exit on purpose and are excluded.
+        expr: (time() - max by (name, compose_service) (max_over_time(container_last_seen{name!="", name!="cg-cpu-demo", compose_service!~".+-setup|.+-dashboards|otel-python-init"}[1h]))) > 60
+        for: 30s
+        labels: { severity: critical, category: availability }
+        annotations:
+          summary: "Container {{ $labels.name }} is DOWN"
+          description: "Container {{ $labels.name }} (service {{ $labels.compose_service }}) stopped running {{ $value | humanizeDuration }} ago."
+          action: "docker compose ps -a; docker compose logs --tail=100 {{ $labels.compose_service }}; docker compose up -d {{ $labels.compose_service }}"
+
+      - alert: ContainerHighMemoryOfLimit
+        expr: |
+          (
+            max by (name, compose_service) (container_memory_working_set_bytes{name!=""})
+              / max by (name, compose_service) (container_spec_memory_limit_bytes{name!=""} > 0)
+          ) * 100 > on() group_left() cg:threshold:container_memory_high_percent_of_limit
+        for: 5m
+        labels: { severity: warning, category: capacity }
+        annotations:
+          summary: "Container {{ $labels.name }} is using {{ $value | printf \"%.0f\" }}% of its memory limit"
+          description: "It may be OOM-killed soon. Raise mem_limit or investigate a leak."
+
+      - alert: ContainerHighMemoryAbsolute
+        expr: |
+          max by (name, compose_service) (container_memory_working_set_bytes{name!=""})
+            > on() group_left() cg:threshold:container_memory_high_bytes
+        for: 10m
+        labels: { severity: warning, category: capacity }
+        annotations:
+          summary: "Container {{ $labels.name }} uses {{ $value | humanize1024 }}B of memory"
+          description: "Working-set memory above the configured absolute threshold for 10 minutes."
+
+      - alert: ContainerOomKilled
+        expr: increase(container_oom_events_total{name!=""}[10m]) > 0
+        labels: { severity: critical, category: availability }
+        annotations:
+          summary: "Container {{ $labels.name }} was OOM-killed"
+          description: "The kernel killed a process in {{ $labels.name }} because it ran out of memory."
+
+  - name: cg-elk-alerts
+    rules:
+      - alert: ElasticsearchClusterRed
+        expr: elasticsearch_cluster_health_status{color="red"} == 1
+        for: 2m
+        labels: { severity: critical, category: logging }
+        annotations:
+          summary: "Elasticsearch cluster is RED - logs are not being stored"
+          description: "At least one primary shard is unassigned. Check: docker compose logs --tail=200 elasticsearch"
+          runbook: "docs/troubleshooting.md#elk-stack"
+
+      - alert: ElasticsearchClusterYellow
+        expr: elasticsearch_cluster_health_status{color="yellow"} == 1
+        for: 30m
+        labels: { severity: warning, category: logging }
+        annotations:
+          summary: "Elasticsearch cluster has been YELLOW for 30 minutes"
+          description: "Some replica shards are unassigned. On a single node, index replicas must be 0 (see elk/setup/index-template.json)."
+
+      - alert: ElasticsearchHeapHigh
+        expr: |
+          max by (name) (elasticsearch_jvm_memory_used_bytes{area="heap"})
+            / max by (name) (elasticsearch_jvm_memory_max_bytes{area="heap"}) > 0.90
+        for: 15m
+        labels: { severity: warning, category: logging }
+        annotations:
+          summary: "Elasticsearch heap above 90% ({{ $value | humanizePercentage }})"
+          description: "Raise ES_HEAP (and ES_MEM_LIMIT) in .env or reduce LOG_RETENTION_DAYS."
+
+      - alert: LogPipelineComponentDown
+        expr: probe_success{job="codeguardian-health", service=~"kibana|logstash|filebeat"} == 0
+        for: 5m
+        labels: { severity: warning, category: logging }
+        annotations:
+          summary: "{{ $labels.service }} (ELK log pipeline) is not responding"
+          description: "Logs may not be reaching Elasticsearch/Kibana. Run: docker compose ps {{ $labels.service }}"

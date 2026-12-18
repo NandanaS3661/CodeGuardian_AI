@@ -1,0 +1,36 @@
+# TEST FIXTURE ONLY - shaped like the CodeGuardian AI compose file (named networks internal/public/egress,
+# services with build contexts). Used to test scripts/discover_services.py and the Compose
+# include/override merge. Never deployed.
+services:
+  orchestrator:
+    build: ./orchestrator
+    ports: ["8000:8000"]
+    env_file: .env
+    environment: [LOG_LEVEL=INFO]
+    networks: [public, internal, egress]
+    depends_on: [scanner-agent]
+  scanner-agent:
+    build: ./agents/scanner
+    expose: ["8001"]
+    networks: [internal]
+  code-validation-agent:
+    build: ./agents/validator
+    environment: { PORT: "8002" }
+    restart: always
+    networks: [internal]
+  static-analysis-mcp:
+    build: ./mcp/static
+    expose: ["8102"]
+    networks: [internal]
+  web:
+    image: nginx:1.27-alpine
+    ports: ["8080:8080"]
+    networks: [public]
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_PASSWORD: example }
+    networks: [internal]
+networks:
+  internal: { internal: true }
+  public: {}
+  egress: {}

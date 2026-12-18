@@ -1,0 +1,82 @@
+# Provisioned data sources. UIDs are fixed because dashboards reference them.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s
+      prometheusType: Prometheus
+      incrementalQuerying: true
+      exemplarTraceIdDestinations: []
+
+  # Logs collected by the ELK pipeline (Filebeat -> Logstash -> Elasticsearch).
+  # Read-only user created by es-setup; password injected from the container environment.
+  - name: Elasticsearch
+    uid: elasticsearch
+    type: elasticsearch
+    access: proxy
+    url: http://elasticsearch:9200
+    basicAuth: true
+    basicAuthUser: grafana_reader
+    editable: false
+    jsonData:
+      index: "codeguardian-logs-*"
+      timeField: "@timestamp"
+      logMessageField: message
+      logLevelField: log.level
+      maxConcurrentShardRequests: 5
+    secureJsonData:
+      basicAuthPassword: $GRAFANA_ES_PASSWORD
+
+  # Distributed traces (OpenTelemetry -> Tempo). Span -> logs jumps to Elasticsearch by trace.otel_id;
+  # the service graph / RED metrics come from Tempo's metrics-generator via Prometheus.
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: elasticsearch
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+        customQuery: true
+        query: 'trace.otel_id:"$${__trace.traceId}"'   # $$ = literal $ (Grafana expands $VARS in provisioning files)
+      tracesToMetrics:
+        datasourceUid: prometheus
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+        tags: [{ key: service.name, value: service }]
+        queries:
+          - name: Request rate
+            query: 'sum(rate(traces_spanmetrics_calls_total{$$__tags}[5m]))'
+          - name: p95 latency
+            query: 'histogram_quantile(0.95, sum by (le) (rate(traces_spanmetrics_latency_bucket{$$__tags}[5m])))'
+      serviceMap:
+        datasourceUid: prometheus
+      nodeGraph:
+        enabled: true
+      search:
+        hide: false
+      traceQuery:
+        timeShiftEnabled: true
+        spanStartTimeShift: "-1h"
+        spanEndTimeShift: "1h"
+
+  - name: Alertmanager
+    uid: alertmanager
+    type: alertmanager
+    access: proxy
+    url: http://alertmanager:9093
+    editable: false
+    jsonData:
+      implementation: prometheus
+      handleGrafanaManagedAlerts: false

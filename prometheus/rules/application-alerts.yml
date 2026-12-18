@@ -1,0 +1,91 @@
+# Application alerts for the CodeGuardian AI services, agents, inter-service calls and LLM usage.
+# Thresholds live in thresholds.yml. All alerts are routed by Alertmanager to Slack (#codeguardian-alerts).
+groups:
+  - name: cg-application-alerts
+    rules:
+      - alert: CodeGuardianServiceDown
+        expr: up{job="codeguardian-apps"} == 0
+        for: 1m
+        labels: { severity: critical, category: availability }
+        annotations:
+          summary: "CodeGuardian service {{ $labels.service }} is DOWN"
+          description: "Prometheus cannot reach the /metrics endpoint of {{ $labels.service }} ({{ $labels.instance }})."
+          action: "docker compose ps {{ $labels.service }}; docker compose logs --tail=100 {{ $labels.service }}; docker compose up -d {{ $labels.service }}"
+          runbook: "docs/troubleshooting.md#application-metrics-missing"
+
+      - alert: CodeGuardianHealthCheckFailing
+        expr: probe_success{job="codeguardian-health", tier!="monitoring"} == 0
+        for: 2m
+        labels: { severity: critical, category: availability }
+        annotations:
+          summary: "Health check of {{ $labels.service }} is failing (service unhealthy)"
+          description: "GET {{ $labels.instance }} has not returned 2xx for 2 minutes."
+          action: "curl the endpoint from Prometheus: docker compose exec prometheus wget -qO- {{ $labels.instance }}; check its logs in Kibana"
+
+      - alert: HighApplicationErrorRate
+        expr: |
+          service:cg_http_errors:ratio5m > on() group_left() cg:threshold:http_error_ratio
+          and on(service) service:cg_http_requests:rate5m > 0.05
+        for: 5m
+        labels: { severity: warning, category: errors }
+        annotations:
+          summary: "{{ $labels.service }}: {{ $value | humanizePercentage }} of HTTP requests return 5xx"
+          description: "HTTP 5xx ratio above the configured threshold for 5 minutes."
+          action: "Kibana -> 'CodeGuardian AI - 4. Application Errors', filter service.name : {{ $labels.service }}"
+
+      - alert: AgentTaskFailures
+        expr: |
+          sum by (agent) (increase(codeguardian_agent_tasks_total{state="failed"}[10m])) > on() group_left() cg:threshold:agent_errors_10m
+        labels: { severity: warning, category: agents }
+        annotations:
+          summary: "Agent {{ $labels.agent }} failed {{ $value | printf \"%.0f\" }} tasks in 10 minutes"
+          description: "See Grafana 'Agent Performance' (agent={{ $labels.agent }}) and Kibana 'Failed Agent Tasks'."
+          action: "Open Kibana 'CodeGuardian AI - 3. Failed Agent Tasks' for the exception"
+
+      - alert: HighAgentFailureRate
+        expr: |
+          agent:cg_agent_error_ratio:rate10m > on() group_left() cg:threshold:agent_error_ratio
+          and on(agent) sum by (agent) (increase(codeguardian_agent_tasks_total[10m])) >= 5
+        for: 5m
+        labels: { severity: critical, category: agents }
+        annotations:
+          summary: "Agent {{ $labels.agent }} fails {{ $value | humanizePercentage }} of its tasks"
+          description: "Agent task failure ratio above the configured threshold for 5 minutes."
+          action: "Check the agent's logs in Kibana and its traces in Grafana -> Traces (failed traces)"
+
+      - alert: AgentExecutionTooSlow
+        expr: agent:cg_agent_duration_seconds:p95_15m > on() group_left() cg:threshold:agent_task_p95_seconds
+        for: 10m
+        labels: { severity: warning, category: performance }
+        annotations:
+          summary: "Agent {{ $labels.agent }}: p95 task duration {{ $value | humanizeDuration }}"
+          description: "Agent tasks take longer than the configured threshold."
+          action: "Grafana -> Traces -> 'Slow traces' shows which downstream call (MCP / LLM) is slow"
+
+      - alert: ServiceCallFailures
+        expr: |
+          sum by (client, server) (increase(traces_service_graph_request_failed_total[10m])) > on() group_left() cg:threshold:call_failures_10m
+        labels: { severity: warning, category: integrations }
+        annotations:
+          summary: "{{ $labels.client }} -> {{ $labels.server }}: {{ $value | printf \"%.0f\" }} failed calls in 10 minutes"
+          description: "Failed calls between services (orchestrator, agents, MCP servers), measured from traces."
+          action: "Grafana -> Traces -> 'Failed traces'"
+
+      - alert: HighLlmFailureRate
+        expr: |
+          model:cg_llm_error_ratio:rate10m > on() group_left() cg:threshold:llm_error_ratio
+          and on(gen_ai_request_model) sum by (gen_ai_request_model) (increase(gen_ai_client_operation_duration_seconds_count[10m])) >= 5
+        for: 5m
+        labels: { severity: critical, category: llm }
+        annotations:
+          summary: "LLM {{ $labels.gen_ai_request_model }}: {{ $value | humanizePercentage }} of calls failing"
+          description: "Errors from the OpenAI / Azure OpenAI API."
+
+      - alert: LlmRateLimited
+        expr: |
+          sum by (gen_ai_request_model) (increase(gen_ai_client_operation_duration_seconds_count{error_type=~".*RateLimit.*"}[10m]))
+            > on() group_left() cg:threshold:llm_rate_limited_10m
+        labels: { severity: warning, category: llm }
+        annotations:
+          summary: "LLM {{ $labels.gen_ai_request_model }} returned HTTP 429 {{ $value | printf \"%.0f\" }} times in 10 minutes"
+          description: "Increase the deployment's TPM/RPM quota in Azure AI Foundry or add retry back-off."

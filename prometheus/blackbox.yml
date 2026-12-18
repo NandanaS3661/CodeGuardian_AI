@@ -1,0 +1,14 @@
+# Blackbox exporter modules used to probe CodeGuardian AI health endpoints.
+modules:
+  http_health:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      valid_status_codes: []          # default: any 2xx
+      preferred_ip_protocol: ip4
+      follow_redirects: true
+      fail_if_ssl: false
+  tcp_connect:
+    prober: tcp
+    timeout: 5s

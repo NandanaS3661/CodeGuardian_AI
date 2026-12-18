@@ -1,0 +1,14 @@
+api.http.host: "0.0.0.0"
+api.http.port: 9600
+log.level: warn
+config.reload.automatic: true
+config.reload.interval: 30s
+pipeline.ecs_compatibility: v8
+
+# Persistent queue: events are written to disk before processing, so nothing is lost if
+# Elasticsearch is temporarily unavailable or Logstash restarts. Filebeat also retries.
+queue.type: persisted
+queue.max_bytes: 1gb
+path.queue: /usr/share/logstash/data/queue
+# Events Elasticsearch rejects (e.g. mapping conflicts) are kept instead of dropped.
+dead_letter_queue.enable: true

@@ -1,0 +1,10 @@
+# Run the test suite:  python3 -m pip install -r tests/requirements-test.txt && python3 -m pytest -q tests
+pytest>=8
+prometheus-client>=0.20,<1
+fastapi
+httpx
+uvicorn
+pyyaml
+langgraph
+langchain-core
+promql-parser

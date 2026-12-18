@@ -1,0 +1,12 @@
+# OpenTelemetry packages injected into the CodeGuardian Python services (zero-code instrumentation).
+# Installed by the one-shot "otel-python-init" container into the otel_python volume - NOT into your images.
+opentelemetry-distro==0.67b1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-fastapi==0.67b1
+opentelemetry-instrumentation-httpx==0.67b1
+opentelemetry-instrumentation-requests==0.67b1
+opentelemetry-instrumentation-logging==0.67b1
+# OpenAI / Azure OpenAI SDK -> real gen_ai token + latency metrics and LLM spans (prompts are NOT captured)
+opentelemetry-instrumentation-openai-v2==2.4b0
+# pinned: openai-v2 2.4b0 needs the util-genai 0.4 module layout (1.x renamed it)
+opentelemetry-util-genai==0.4b0

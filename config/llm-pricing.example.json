@@ -1,0 +1,9 @@
+{
+  "_comment": "Copy to config/llm-pricing.json and fill in YOUR contracted prices per 1,000 tokens from the Azure pricing page or your invoice. Keys must equal the deployment names your code passes to Azure OpenAI (the 'deployment' label in Grafana). null = no cost estimate for that deployment. No prices are assumed by this project.",
+  "currency": "USD",
+  "deployments": {
+    "gpt-4.1":       { "prompt_per_1k": null, "completion_per_1k": null },
+    "gpt-4.1-mini":  { "prompt_per_1k": null, "completion_per_1k": null },
+    "text-embedding-3-large": { "prompt_per_1k": null, "completion_per_1k": 0 }
+  }
+}

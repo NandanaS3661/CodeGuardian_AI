@@ -1,0 +1,115 @@
+# =============================================================================
+# CodeGuardian AI - Prometheus configuration
+# Docker service names are used as scrape targets (same Compose project network).
+# Application targets are NOT hard-coded: scripts/discover_services.py reads your
+# real docker-compose.yml and writes prometheus/targets/*.json (file_sd).
+# Prometheus re-reads those files automatically - no restart needed.
+# =============================================================================
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+  external_labels:
+    platform: codeguardian-ai
+
+# OTLP metrics pushed by the OpenTelemetry-instrumented services (e.g. gen_ai_client_token_usage).
+otlp:
+  promote_resource_attributes: [service.name, service.namespace, deployment.environment]
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # ---------------------------------------------------------------- monitoring stack
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels: { service: prometheus, tier: monitoring }
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]
+        labels: { service: alertmanager, tier: monitoring }
+
+  - job_name: grafana
+    static_configs:
+      - targets: ["grafana:3000"]
+        labels: { service: grafana, tier: monitoring }
+
+  # ELK: Elasticsearch cluster health, JVM heap, disk, indexing (via elasticsearch-exporter).
+  # Kibana and Logstash liveness are probed in the codeguardian-health job (targets/health-checks-elk.json).
+  - job_name: elasticsearch
+    scrape_interval: 30s
+    scrape_timeout: 20s
+    static_configs:
+      - targets: ["elasticsearch-exporter:9114"]
+        labels: { service: elasticsearch, tier: monitoring }
+
+  - job_name: tempo
+    static_configs:
+      - targets: ["tempo:3200"]
+        labels: { service: tempo, tier: monitoring }
+
+  - job_name: blackbox-exporter
+    static_configs:
+      - targets: ["blackbox-exporter:9115"]
+        labels: { service: blackbox-exporter, tier: monitoring }
+
+  # ---------------------------------------------------------------- Ubuntu VM (host)
+  # node-exporter runs with network_mode: host (so it sees the VM's real NICs) and
+  # listens only on the Docker bridge gateway, never on the public interface.
+  - job_name: node-exporter
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["host.docker.internal:9100"]
+        labels: { service: node-exporter, tier: monitoring }
+
+  # ---------------------------------------------------------------- containers
+  - job_name: cadvisor
+    scrape_interval: 15s
+    scrape_timeout: 12s
+    static_configs:
+      - targets: ["cadvisor:8080"]
+        labels: { service: cadvisor, tier: monitoring }
+    metric_relabel_configs:
+      # Friendlier label for dashboards: the Compose service name.
+      - source_labels: [container_label_com_docker_compose_service]
+        target_label: compose_service
+      # Drop per-cgroup series that do not belong to a container (keeps cardinality low).
+      - source_labels: [__name__, name]
+        regex: "container_(cpu|memory|network|fs|spec|start|last|oom|blkio|tasks|threads|processes|ulimits|file).*;"
+        action: drop
+
+  # ---------------------------------------------------------------- CodeGuardian AI services
+  # One target per instrumented service, generated from your docker-compose.yml.
+  # honor_labels keeps the `service` label that cg_monitoring puts on every metric.
+  - job_name: codeguardian-apps
+    honor_labels: true
+    scrape_interval: 10s
+    scrape_timeout: 8s
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/app-services*.json"]
+        refresh_interval: 30s
+
+  # Health-endpoint probing (/health) through the blackbox exporter.
+  - job_name: codeguardian-health
+    metrics_path: /probe
+    params:
+      module: [http_health]
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/health-checks*.json"]
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115

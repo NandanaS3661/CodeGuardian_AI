@@ -1,0 +1,4 @@
+# Add to every instrumented CodeGuardian AI Python service.
+# starlette comes with FastAPI; langchain-core comes with LangGraph - neither is added here
+# so your existing pinned versions are kept.
+prometheus-client>=0.20,<1

@@ -1,0 +1,5 @@
+[
+  {"targets": ["http://kibana:5601/login"], "labels": {"service": "kibana", "tier": "monitoring"}},
+  {"targets": ["http://logstash:9600/"], "labels": {"service": "logstash", "tier": "monitoring"}},
+  {"targets": ["http://filebeat:5066/"], "labels": {"service": "filebeat", "tier": "monitoring"}}
+]

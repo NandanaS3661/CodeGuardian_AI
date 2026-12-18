@@ -1,0 +1,17 @@
+# Optional HTTPS reverse proxy for Grafana (profile "https").
+#   GRAFANA_DOMAIN  e.g. codeguardian-mon.eastus.cloudapp.azure.com  (Azure DNS name label)
+#   CADDY_TLS       an e-mail address  -> real Let's Encrypt certificate (needs ports 80+443 reachable from the Internet)
+#                   internal           -> self-signed certificate (works when the NSG allows only YOUR IP; browser shows a warning)
+{$GRAFANA_DOMAIN} {
+	tls {$CADDY_TLS}
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	# Only Grafana is exposed. Prometheus, Alertmanager and exporters are never proxied.
+	reverse_proxy grafana:3000
+}

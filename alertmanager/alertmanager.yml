@@ -1,0 +1,35 @@
+# =============================================================================
+# Alertmanager configuration - SAFE DEFAULT (no notifications are sent).
+#
+# Alerts are still visible in Grafana ("Recent critical alerts" panels) and at
+# http://localhost:9093 through the SSH tunnel.
+#
+# To send notifications, fill in the ALERT_* settings in .env and run:
+#     python3 scripts/configure_alerting.py && ./scripts/restart.sh alertmanager
+# That script rewrites THIS file and stores secrets in alertmanager/secrets/
+# (git-ignored, mounted read-only). Never paste passwords directly in this file.
+# =============================================================================
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default
+  group_by: [alertname, service, agent, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [ 'severity="critical"' ]
+      receiver: default
+      group_wait: 10s
+      repeat_interval: 1h
+
+receivers:
+  - name: default
+    # No integrations configured yet - see header comment.
+
+inhibit_rules:
+  # If a whole service is down, do not also page for its error rate / health check.
+  - source_matchers: [ 'alertname="CodeGuardianServiceDown"' ]
+    target_matchers: [ 'alertname=~"HighApplicationErrorRate|CodeGuardianHealthCheckFailing"' ]
+    equal: [service]

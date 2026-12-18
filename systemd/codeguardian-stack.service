@@ -1,0 +1,24 @@
+# Optional belt-and-braces unit: brings the whole Compose project up at boot even if
+# someone ran `docker compose stop` before a reboot (restart: unless-stopped would not
+# restart containers that were stopped manually).
+# Installed by scripts/setup-vm.sh --install-systemd  (replace paths if you moved the repo).
+[Unit]
+Description=CodeGuardian AI application + monitoring (Docker Compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=__REPO_DIR__
+# Exports COMPOSE_PROFILES (e.g. https) and other monitoring settings to docker compose
+EnvironmentFile=-__REPO_DIR__/codeguardian-monitoring/.env
+ExecStart=/usr/bin/docker compose up -d --remove-orphans
+ExecStop=/usr/bin/docker compose stop
+TimeoutStartSec=600
+User=__USER__
+Group=docker
+
+[Install]
+WantedBy=multi-user.target

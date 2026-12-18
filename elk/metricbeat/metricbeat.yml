@@ -1,0 +1,61 @@
+# =============================================================================
+# Metricbeat = Elastic's METRICS agent. Sends host + Docker container metrics to
+# Elasticsearch so CPU, memory, disk, network and container health are visible in
+# KIBANA (in addition to Grafana/Prometheus).
+#   * system module -> the Ubuntu VM (reads the host's /proc, /sys via /hostfs)
+#   * docker module -> every container (CPU, memory, network, disk I/O, health status)
+# Runs with host networking (to see the VM's real network interfaces) and reaches
+# Elasticsearch on 127.0.0.1:9200 (published to localhost only).
+# Official Kibana dashboards "[Metricbeat System] ..." and "[Metricbeat Docker] ..."
+# are loaded once by the metricbeat-setup container.
+# =============================================================================
+metricbeat.modules:
+  - module: system
+    period: 15s
+    metricsets: [cpu, load, memory, network, process_summary, uptime, socket_summary, diskio]
+    cpu.metrics: [percentages, normalized_percentages]
+    processors:
+      - drop_event:
+          when:
+            regexp:
+              system.network.name: "^(veth|br-|docker|lo$)"
+
+  - module: system
+    period: 1m
+    metricsets: [filesystem, fsstat]
+    processors:
+      - drop_event:
+          when:
+            regexp:
+              system.filesystem.mount_point: "^/(sys|cgroup|proc|dev|etc|host|lib|snap|run|var/lib/docker|var/lib/containerd)($|/)"
+
+  - module: docker
+    period: 15s
+    hosts: ["unix:///var/run/docker.sock"]
+    metricsets: [container, cpu, diskio, healthcheck, info, memory, network]
+    labels.dedot: true
+
+processors:
+  - add_host_metadata:
+      netinfo.enabled: false
+  - add_docker_metadata:
+      host: "unix:///var/run/docker.sock"
+
+output.elasticsearch:
+  hosts: ["http://127.0.0.1:${ES_PORT:9200}"]
+  username: "${MB_ES_USER:metricbeat_internal}"
+  password: "${MB_ES_PASSWORD}"
+
+# Index management (applied by metricbeat-setup): single node -> 0 replicas so the cluster stays GREEN.
+# Retention: the ILM policy "metricbeat" is created by es-setup (delete after METRICS_RETENTION_DAYS).
+setup.ilm.overwrite: false
+setup.template.settings:
+  index.number_of_shards: 1
+  index.number_of_replicas: 0
+
+setup.kibana:
+  host: "http://127.0.0.1:${KIBANA_PORT:5601}"
+
+logging.level: warning
+logging.to_stderr: true
+monitoring.enabled: false

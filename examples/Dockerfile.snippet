@@ -1,0 +1,12 @@
+# ---- Option 1: build context is the REPO ROOT (e.g. build: { context: ., dockerfile: agents/scanner/Dockerfile })
+COPY codeguardian-monitoring/instrumentation /opt/cg-monitoring
+RUN pip install --no-cache-dir /opt/cg-monitoring
+
+# ---- Option 2: build context is the service folder (e.g. build: ./agents/scanner)
+# First run on the host:  ./codeguardian-monitoring/scripts/vendor-instrumentation.sh agents/scanner
+# That copies cg_monitoring/ into the folder and adds prometheus-client to requirements.txt,
+# so your existing  COPY . .  +  pip install -r requirements.txt  already includes it. No Dockerfile change.
+
+# ---- Multi-worker servers (gunicorn -w N / uvicorn --workers N) only:
+ENV PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+RUN mkdir -p /tmp/prom-multiproc

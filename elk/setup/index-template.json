@@ -1,0 +1,154 @@
+{
+  "index_patterns": [
+    "codeguardian-logs-*"
+  ],
+  "priority": 500,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "index.lifecycle.name": "codeguardian-logs",
+      "index.refresh_interval": "5s",
+      "index.mapping.total_fields.limit": 2000
+    },
+    "mappings": {
+      "dynamic": true,
+      "dynamic_templates": [
+        {
+          "strings_as_keyword": {
+            "match_mapping_type": "string",
+            "mapping": {
+              "type": "keyword",
+              "ignore_above": 1024
+            }
+          }
+        }
+      ],
+      "properties": {
+        "@timestamp": {
+          "type": "date"
+        },
+        "message": {
+          "type": "text"
+        },
+        "log": {
+          "properties": {
+            "level": {
+              "type": "keyword"
+            },
+            "logger": {
+              "type": "keyword"
+            }
+          }
+        },
+        "service": {
+          "properties": {
+            "name": {
+              "type": "keyword"
+            }
+          }
+        },
+        "trace": {
+          "properties": {
+            "id": {
+              "type": "keyword"
+            },
+            "otel_id": {
+              "type": "keyword"
+            }
+          }
+        },
+        "error": {
+          "properties": {
+            "stack_trace": {
+              "type": "text"
+            },
+            "type": {
+              "type": "keyword"
+            },
+            "message": {
+              "type": "text"
+            }
+          }
+        },
+        "stream": {
+          "type": "keyword"
+        },
+        "container": {
+          "properties": {
+            "name": {
+              "type": "keyword"
+            },
+            "id": {
+              "type": "keyword"
+            },
+            "image": {
+              "properties": {
+                "name": {
+                  "type": "keyword"
+                }
+              }
+            }
+          }
+        },
+        "host": {
+          "properties": {
+            "name": {
+              "type": "keyword"
+            }
+          }
+        },
+        "tags": {
+          "type": "keyword"
+        },
+        "cg": {
+          "properties": {
+            "agent": {
+              "type": "keyword"
+            },
+            "scan_id": {
+              "type": "keyword"
+            },
+            "event": {
+              "type": "keyword"
+            },
+            "error_code": {
+              "type": "keyword"
+            },
+            "mode": {
+              "type": "keyword"
+            },
+            "status": {
+              "type": "keyword"
+            },
+            "project": {
+              "type": "keyword"
+            },
+            "duration_ms": {
+              "type": "float"
+            },
+            "extra": {
+              "type": "flattened"
+            },
+            "task_id": {
+              "type": "keyword"
+            },
+            "skill": {
+              "type": "keyword"
+            }
+          }
+        },
+        "span": {
+          "properties": {
+            "id": {
+              "type": "keyword"
+            }
+          }
+        }
+      }
+    }
+  },
+  "_meta": {
+    "description": "CodeGuardian AI container logs (Filebeat -> Logstash)"
+  }
+}

@@ -1,0 +1,56 @@
+# =============================================================================
+# Filebeat = the log-collection AGENT. It reads the stdout/stderr log files of
+# EVERY Docker container on the VM, adds container metadata (name, image, Compose
+# service) and ships the events to Logstash. Runs as a container itself.
+# =============================================================================
+filebeat.inputs:
+  - type: filestream
+    id: docker-container-logs
+    paths:
+      - /var/lib/docker/containers/*/*.log
+    prospector.scanner.symlinks: true
+    parsers:
+      - container:
+          stream: all
+          format: docker
+      # Join multi-line Python tracebacks into ONE event (indented "File ..." lines, the
+      # "Traceback ..." header and the final "XyzError: ..." line belong to the line before).
+      # Single-line JSON logs start with "{" and are never merged.
+      - multiline:
+          type: pattern
+          pattern: '^([[:space:]]+|Traceback \(most recent call last\)|During handling of the above exception|The above exception was the direct cause|[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt)(: |$))'
+          negate: false
+          match: after
+          max_lines: 300
+          timeout: 3s
+    processors:
+      - add_docker_metadata:
+          host: "unix:///var/run/docker.sock"
+          match_source: true
+      # Do not ship the ELK stack's own (very chatty) logs back into itself.
+      - drop_event:
+          when:
+            or:
+              - equals: { container.labels.com_docker_compose_service: "elasticsearch" }
+              - equals: { container.labels.com_docker_compose_service: "kibana" }
+              - equals: { container.labels.com_docker_compose_service: "logstash" }
+              - equals: { container.labels.com_docker_compose_service: "filebeat" }
+
+processors:
+  - add_host_metadata:
+      when.not.contains.tags: forwarded
+      netinfo.enabled: false
+
+output.logstash:
+  hosts: ["logstash:5044"]
+  bulk_max_size: 1024
+
+# Filebeat's own registry (which file offsets were already shipped) lives in a volume,
+# so a restart does not re-send or lose logs.
+path.data: /usr/share/filebeat/data
+
+logging.level: warning
+logging.to_stderr: true
+http.enabled: true
+http.host: 0.0.0.0
+http.port: 5066

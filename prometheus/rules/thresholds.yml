@@ -1,0 +1,50 @@
+# =============================================================================
+# ALERT THRESHOLDS - edit the numbers here, nothing else.
+# Each threshold is a constant recording rule. Alert rules compare against it with
+#   <expr> > on() group_left() cg:threshold:<name>
+# After editing:  docker compose exec prometheus kill -HUP 1   (or ./scripts/restart.sh prometheus)
+# =============================================================================
+groups:
+  - name: cg-thresholds
+    interval: 1m
+    rules:
+      # ---- infrastructure (Ubuntu VM)
+      - record: cg:threshold:cpu_high_percent
+        expr: vector(80)
+      - record: cg:threshold:memory_high_percent
+        expr: vector(85)
+      - record: cg:threshold:disk_free_low_percent
+        expr: vector(15)
+      # Network: 100 MB/s. Set this to ~70% of your VM size's expected bandwidth
+      # (Azure documents "expected network bandwidth" per VM size).
+      - record: cg:threshold:network_high_bytes_per_second
+        expr: vector(100000000)
+      # ---- containers
+      - record: cg:threshold:container_restarts_15m
+        expr: vector(3)
+      # Per-container CPU in % of ONE core (100 = one full core).
+      - record: cg:threshold:container_cpu_high_percent
+        expr: vector(80)
+      - record: cg:threshold:container_memory_high_percent_of_limit
+        expr: vector(90)
+      # For containers WITHOUT a memory limit: absolute working-set size (2 GiB).
+      - record: cg:threshold:container_memory_high_bytes
+        expr: vector(2147483648)
+      # ---- application
+      - record: cg:threshold:http_error_ratio
+        expr: vector(0.05)
+      - record: cg:threshold:agent_errors_10m
+        expr: vector(5)
+      # failed / all agent tasks over 10 minutes
+      - record: cg:threshold:agent_error_ratio
+        expr: vector(0.20)
+      # p95 agent task duration ("agent execution taking too long")
+      - record: cg:threshold:agent_task_p95_seconds
+        expr: vector(300)
+      # failed service-to-service calls (from traces) in 10 minutes
+      - record: cg:threshold:call_failures_10m
+        expr: vector(5)
+      - record: cg:threshold:llm_error_ratio
+        expr: vector(0.10)
+      - record: cg:threshold:llm_rate_limited_10m
+        expr: vector(10)

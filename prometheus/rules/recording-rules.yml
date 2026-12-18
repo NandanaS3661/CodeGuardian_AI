@@ -1,0 +1,59 @@
+# Pre-computed series used by dashboards and alerts (cheaper, consistent queries).
+groups:
+  - name: cg-node-recording
+    interval: 15s
+    rules:
+      - record: instance:node_cpu_utilisation:percent
+        expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[2m])))
+      - record: instance:node_memory_utilisation:percent
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)
+      - record: instance:node_network_receive_bytes:rate2m
+        expr: sum by (instance) (rate(node_network_receive_bytes_total{device!~"lo|veth.*|docker.*|br-.*|virbr.*|cni.*|flannel.*"}[2m]))
+      - record: instance:node_network_transmit_bytes:rate2m
+        expr: sum by (instance) (rate(node_network_transmit_bytes_total{device!~"lo|veth.*|docker.*|br-.*|virbr.*|cni.*|flannel.*"}[2m]))
+      - record: instance:node_filesystem_free:percent
+        expr: 100 * node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|fuse.*"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|fuse.*"}
+
+  - name: cg-container-recording
+    interval: 15s
+    rules:
+      # CPU of a container as % of ONE core (200% = two full cores).
+      - record: name:container_cpu_usage:percent
+        expr: sum by (name, compose_service) (rate(container_cpu_usage_seconds_total{name!=""}[2m])) * 100
+      - record: name:container_memory_working_set:bytes
+        expr: sum by (name, compose_service) (container_memory_working_set_bytes{name!=""})
+      - record: name:container_network_receive_bytes:rate2m
+        expr: sum by (name, compose_service) (rate(container_network_receive_bytes_total{name!=""}[2m]))
+      - record: name:container_network_transmit_bytes:rate2m
+        expr: sum by (name, compose_service) (rate(container_network_transmit_bytes_total{name!=""}[2m]))
+
+  - name: cg-app-recording
+    interval: 15s
+    rules:
+      # ---- HTTP (codeguardian_http_* from packages/shared/codeguardian_shared/service.py)
+      - record: service:cg_http_requests:rate5m
+        expr: sum by (service) (rate(codeguardian_http_requests_total[5m]))
+      - record: service:cg_http_errors:ratio5m
+        expr: |
+          sum by (service) (rate(codeguardian_http_requests_total{status=~"5.."}[5m]))
+            / sum by (service) (rate(codeguardian_http_requests_total[5m])) > -1
+      - record: service:cg_http_latency_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (service, le) (rate(codeguardian_http_request_duration_seconds_bucket[5m])))
+      # ---- Agent tasks (codeguardian_agent_* from packages/shared/codeguardian_shared/a2a.py)
+      - record: agent:cg_agent_tasks:rate5m
+        expr: sum by (agent, state) (rate(codeguardian_agent_tasks_total[5m]))
+      - record: agent:cg_agent_duration_seconds:p50_5m
+        expr: histogram_quantile(0.50, sum by (agent, le) (rate(codeguardian_agent_task_duration_seconds_bucket[5m])))
+      - record: agent:cg_agent_duration_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (agent, le) (rate(codeguardian_agent_task_duration_seconds_bucket[5m])))
+      - record: agent:cg_agent_duration_seconds:p95_15m
+        expr: histogram_quantile(0.95, sum by (agent, le) (rate(codeguardian_agent_task_duration_seconds_bucket[15m])))
+      - record: agent:cg_agent_error_ratio:rate10m
+        expr: |
+          sum by (agent) (rate(codeguardian_agent_tasks_total{state="failed"}[10m]))
+            / sum by (agent) (rate(codeguardian_agent_tasks_total[10m])) > -1
+      # ---- LLM (OpenTelemetry gen_ai metrics); error_type is set on failed calls
+      - record: model:cg_llm_error_ratio:rate10m
+        expr: |
+          sum by (gen_ai_request_model) (rate(gen_ai_client_operation_duration_seconds_count{error_type!=""}[10m]))
+            / sum by (gen_ai_request_model) (rate(gen_ai_client_operation_duration_seconds_count[10m])) > -1
